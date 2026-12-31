@@ -2,7 +2,7 @@ use crate::notification::Notification;
 use crate::server::LoginServer;
 use crate::utils::{get_program_folder, is_autostart, toggle_autostart};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use tray_icon::TrayIcon;
 use tray_icon::{
     Icon, TrayIconBuilder,
@@ -12,7 +12,7 @@ use winit::event_loop::EventLoopProxy;
 use winit::{
     application::ApplicationHandler,
     event::{StartCause, WindowEvent},
-    event_loop::{ActiveEventLoop, EventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     window::WindowId,
 };
 extern crate ctrlc;
@@ -38,7 +38,7 @@ pub struct App {
     tray_icon: Option<TrayIcon>,
     tray_items: Option<TrayItems>,
     event_table: Option<HashMap<MenuId, Action>>,
-    login_server: Option<Arc<Mutex<LoginServer>>>,
+    login_server: Option<LoginServer>,
     event_proxy: EventLoopProxy<UserEvent>,
     notification: Notification,
 }
@@ -120,9 +120,7 @@ impl App {
 
     /// Quit the application and the login server.
     fn exit(&mut self) {
-        if let Some(login_server) = &self.login_server {
-            let _ = login_server.lock().unwrap().exit();
-        }
+        self.login_server = None;
         self.notification.show("应用已退出.");
         std::fs::remove_file(&self.notification.icon).ok();
     }
@@ -133,21 +131,30 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
 
-    fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         match cause {
             StartCause::Init => {
-                // Initialize the tray icon.
-                if self.init().is_err() {
-                    self.event_proxy.send_event(UserEvent::Quit).ok();
-                }
-
-                // Lanunch the login server.
-                self.login_server = Some(Arc::new(Mutex::new(LoginServer::new())));
-
-                // Show a notification indicating the app is ready.
-                self.notification.show("应用已准备就绪.");
+                let Ok(server) = self.init().and_then(|_| LoginServer::new()) else {
+                    self.notification
+                        .show("登录助手启动失败，请检查程序目录和运行权限。");
+                    event_loop.exit();
+                    return;
+                };
+                self.login_server = Some(server);
             }
-            _ => {}
+            StartCause::ResumeTimeReached { .. } => {}
+            _ => return,
+        }
+        if let Some(server) = &mut self.login_server {
+            let delay = server.poll();
+            event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + delay));
+            if cause == StartCause::Init {
+                self.notification.show(if server.is_running() {
+                    "应用已准备就绪."
+                } else {
+                    "登录服务未能启动，将自动重试。"
+                });
+            }
         }
     }
 
