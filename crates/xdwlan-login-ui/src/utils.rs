@@ -19,9 +19,9 @@ pub fn get_cache_folder() -> PathBuf {
     app_folder
 }
 
-pub fn get_available_port() -> Option<u16> {
-    let socket = TcpListener::bind("127.0.0.1:0").unwrap();
-    socket.local_addr().ok().map(|addr| addr.port())
+pub fn get_available_port() -> std::io::Result<u16> {
+    let socket = TcpListener::bind("127.0.0.1:0")?;
+    Ok(socket.local_addr()?.port())
 }
 
 #[cfg(target_os = "windows")]

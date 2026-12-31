@@ -14,14 +14,14 @@ impl Notification {
     }
 
     pub fn show(&self, text: &str) {
-        Toast::new("Windows.SystemToast.HelloFace")
+        // A notification failure must not shut down the login monitor.
+        let _ = Toast::new("Windows.SystemToast.HelloFace")
             .title("西电校园网登录助手")
             .text1(text)
             .duration(Duration::Short)
             .icon(&self.icon, IconCrop::Square, "")
             .sound(None)
-            .show()
-            .expect("Failed to show notification");
+            .show();
     }
 }
 
